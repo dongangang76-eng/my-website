@@ -1,0 +1,428 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V-STOCK 증권거래소</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f9;color:#182230;font-family:Arial,sans-serif}
+header{background:#101d35;color:white;padding:20px 5%;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:24px;font-weight:800;letter-spacing:1px}
+button{border:0;border-radius:7px;padding:11px 16px;cursor:pointer;font-weight:bold}
+.primary{background:#2058d5;color:white}
+.red{background:#e74c3c;color:white}
+.dark{background:#24344f;color:white}
+input{padding:12px;border:1px solid #d9dfeb;border-radius:7px;width:100%;margin:6px 0 12px}
+main{max-width:1100px;margin:25px auto;padding:0 16px}
+.card{background:white;border-radius:12px;padding:20px;margin-bottom:18px;box-shadow:0 2px 12px #14213d0b}
+h2{font-size:19px}
+.muted{color:#8290a5;font-size:13px}
+.big{font-size:28px;font-weight:bold;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stock{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #edf0f5;padding:17px 0;gap:10px}
+.stock:last-child{border:0}
+.price{font-weight:bold;font-size:16px}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #edf0f5}
+th{color:#7b8799}
+#app,#login{display:none}
+#login{max-width:400px;margin:70px auto;padding:20px}
+#login .card{padding:28px}
+#notice{padding:12px;color:#d33}
+.admin{border-left:4px solid #e0a52a}
+.green{color:#15976b}
+.redtext{color:#dc4a4a}
+@media(max-width:650px){
+ .grid{grid-template-columns:1fr}
+ header{padding:16px}
+ .logo{font-size:20px}
+ .stock{align-items:flex-start}
+ table{min-width:550px}
+ .tablewrap{overflow-x:auto}
+}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="logo">V-STOCK</div>
+ <div id="userbar" class="muted"></div>
+</header>
+
+<section id="login">
+ <div class="card">
+  <h2>V-STOCK 로그인</h2>
+  <p class="muted">가상 증권거래소에 오신 것을 환영합니다.</p>
+  <label>아이디</label>
+  <input id="username" placeholder="아이디 입력" autocomplete="username">
+  <label>비밀번호</label>
+  <input id="password" type="password" placeholder="비밀번호 입력" autocomplete="current-password">
+  <button class="primary" style="width:100%" onclick="login()">로그인</button>
+  <div id="notice"></div>
+ </div>
+</section>
+
+<main id="app">
+ <div class="grid">
+  <div class="card">
+   <div class="muted">보유 현금</div>
+   <div class="big" id="cash">-</div>
+  </div>
+  <div class="card">
+   <div class="muted">주식 평가금액</div>
+   <div class="big" id="stockValue">-</div>
+  </div>
+  <div class="card">
+   <div class="muted">총 자산</div>
+   <div class="big" id="total">-</div>
+  </div>
+ </div>
+
+ <section class="card">
+  <h2>주식 시장</h2>
+  <div id="stockList">불러오는 중...</div>
+ </section>
+
+ <section class="card">
+  <h2>내 보유 주식</h2>
+  <div class="tablewrap">
+   <table>
+    <thead><tr><th>종목</th><th>수량</th><th>평균 매입가</th><th>현재가</th><th>평가금액</th></tr></thead>
+    <tbody id="positions"></tbody>
+   </table>
+  </div>
+ </section>
+
+ <section class="card">
+  <h2>거래 내역</h2>
+  <div class="tablewrap">
+   <table>
+    <thead><tr><th>종목</th><th>구분</th><th>수량</th><th>가격</th><th>시간</th></tr></thead>
+    <tbody id="trades"></tbody>
+   </table>
+  </div>
+ </section>
+
+ <section class="card admin" id="adminPanel" style="display:none">
+  <h2>관리자 센터</h2>
+  <p class="muted">관리자 전용 주식 및 회원 관리</p>
+
+  <h3>새로운 주식 추가</h3>
+  <input id="newName" placeholder="종목명">
+  <input id="newSector" placeholder="업종">
+  <input id="newPrice" type="number" placeholder="시작 주가">
+  <button class="primary" onclick="addStock()">주식 추가</button>
+
+  <hr style="border:0;border-top:1px solid #eee;margin:25px 0">
+
+  <h3>종목 관리</h3>
+  <div id="adminStocks"></div>
+
+  <hr style="border:0;border-top:1px solid #eee;margin:25px 0">
+
+  <h3>사용자 계좌 관리</h3>
+  <div id="users"></div>
+ </section>
+
+ <button class="dark" onclick="logout()">로그아웃</button>
+</main>
+
+<script>
+// Supabase 프로젝트 설정을 입력하세요.
+const SUPABASE_URL = "YOUR_SUPABASE_PROJECT_URL";
+const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+
+const db = window.supabase.createClient(
+ SUPABASE_URL,
+ SUPABASE_ANON_KEY
+);
+
+let me = null;
+let profile = null;
+let stocks = [];
+
+const money = n => Number(n || 0).toLocaleString("ko-KR")+"원";
+const safe = s => String(s ?? "").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[c]));
+
+async function login(){
+ const username=document.getElementById("username").value.trim();
+ const password=document.getElementById("password").value;
+ const notice=document.getElementById("notice");
+
+ if(!/^[a-zA-Z0-9!._-]+$/.test(username)){
+  notice.textContent="아이디를 확인해주세요.";
+  return;
+ }
+
+ notice.textContent="로그인 중...";
+
+ const {data,error}=await db.auth.signInWithPassword({
+  email:username+"@vstock.app",
+  password
+ });
+
+ if(error){
+  notice.textContent="로그인 실패: 아이디 또는 비밀번호를 확인하세요.";
+  return;
+ }
+
+ await loadApp();
+}
+
+async function loadApp(){
+ const {data:{user}}=await db.auth.getUser();
+ if(!user)return;
+
+ me=user;
+
+ const {data,error}=await db.from("profiles")
+  .select("*").eq("id",user.id).single();
+
+ if(error||!data){
+  alert("회원 정보를 불러오지 못했습니다.");
+  return;
+ }
+
+ profile=data;
+
+ document.getElementById("login").style.display="none";
+ document.getElementById("app").style.display="block";
+ document.getElementById("userbar").innerHTML=
+  safe(profile.name)+" | "+(profile.role==="admin"?"관리자":"사용자");
+
+ document.getElementById("adminPanel").style.display=
+  profile.role==="admin"?"block":"none";
+
+ await refresh();
+}
+
+async function refresh(){
+ await loadStocks();
+ await loadAccount();
+ await loadTrades();
+
+ if(profile.role==="admin") await loadAdmin();
+}
+
+async function loadStocks(){
+ const {data,error}=await db.from("stocks").select("*").order("name");
+
+ if(error){alert(error.message);return;}
+ stocks=data||[];
+
+ document.getElementById("stockList").innerHTML=stocks.map(s=>`
+  <div class="stock">
+   <div>
+    <b>${safe(s.name)}</b>
+    <div class="muted">${safe(s.sector)}</div>
+    <div class="price">${money(s.price)}</div>
+   </div>
+   <div class="actions">
+    <button class="primary" onclick="trade('${s.id}','buy')">매수</button>
+    <button class="red" onclick="trade('${s.id}','sell')">매도</button>
+   </div>
+  </div>
+ `).join("")||"등록된 종목이 없습니다.";
+
+ if(profile.role==="admin"){
+  document.getElementById("adminStocks").innerHTML=stocks.map(s=>`
+   <div class="stock">
+    <div><b>${safe(s.name)}</b><br>${money(s.price)}</div>
+    <div class="actions">
+     <button class="primary" onclick="changePrice('${s.id}')">가격 변경</button>
+     <button class="dark" onclick="editStock('${s.id}')">정보 수정</button>
+     <button class="red" onclick="deleteStock('${s.id}')">삭제</button>
+    </div>
+   </div>
+  `).join("");
+ }
+}
+
+async function loadAccount(){
+ const {data:p,error}=await db.from("profiles")
+  .select("cash").eq("id",me.id).single();
+
+ if(error){alert(error.message);return;}
+
+ const {data:pos}=await db.from("positions")
+  .select("*, stocks(name,price)")
+  .eq("user_id",me.id);
+
+ let value=0;
+ document.getElementById("positions").innerHTML=(pos||[]).map(p=>{
+  const v=Number(p.stocks.price)*p.qty;
+  value+=v;
+  return `<tr>
+   <td>${safe(p.stocks.name)}</td>
+   <td>${p.qty}</td>
+   <td>${money(p.avg)}</td>
+   <td>${money(p.stocks.price)}</td>
+   <td>${money(v)}</td>
+  </tr>`;
+ }).join("")||'<tr><td colspan="5">보유 주식이 없습니다.</td></tr>';
+
+ document.getElementById("cash").textContent=money(p.cash);
+ document.getElementById("stockValue").textContent=money(value);
+ document.getElementById("total").textContent=money(Number(p.cash)+value);
+}
+
+async function trade(id,side){
+ const qty=Number(prompt("거래 수량을 입력하세요."));
+ if(!Number.isSafeInteger(qty)||qty<1)return;
+
+ const {error}=await db.rpc("trade",{
+  p_stock:id,
+  p_side:side,
+  p_qty:qty
+ });
+
+ if(error){alert(error.message);return;}
+
+ alert("주문이 정상 처리되었습니다.");
+ await refresh();
+}
+
+async function loadTrades(){
+ const {data,error}=await db.from("trades")
+  .select("*").eq("user_id",me.id)
+  .order("created_at",{ascending:false}).limit(100);
+
+ if(error)return;
+
+ document.getElementById("trades").innerHTML=(data||[]).map(t=>`
+  <tr>
+   <td>${safe(t.stock_name)}</td>
+   <td class="${t.side==="buy"?"redtext":"green"}">${t.side==="buy"?"매수":"매도"}</td>
+   <td>${t.qty}</td>
+   <td>${money(t.price)}</td>
+   <td>${new Date(t.created_at).toLocaleString("ko-KR")}</td>
+  </tr>
+ `).join("")||'<tr><td colspan="5">거래 내역이 없습니다.</td></tr>';
+}
+
+// 관리자: 종목 추가
+async function addStock(){
+ const name=document.getElementById("newName").value.trim();
+ const sector=document.getElementById("newSector").value.trim();
+ const price=Number(document.getElementById("newPrice").value);
+
+ if(!name||!Number.isSafeInteger(price)||price<10){
+  alert("종목명과 10원 이상의 주가를 입력하세요.");
+  return;
+ }
+
+ const {error}=await db.from("stocks").insert({
+  name,sector,price,base:price,hist:[price]
+ });
+
+ if(error){alert(error.message);return;}
+
+ alert("종목이 추가되었습니다.");
+ await loadStocks();
+}
+
+// 관리자: 주가 변경
+async function changePrice(id){
+ const price=Number(prompt("새로운 주가를 입력하세요."));
+ if(!Number.isSafeInteger(price)||price<10)return;
+
+ const {error}=await db.rpc("admin_set_price",{
+  p_stock:id,p_price:price
+ });
+
+ if(error){alert(error.message);return;}
+
+ alert("주가가 변경되었습니다.");
+ await refresh();
+}
+
+// 관리자: 종목 정보 수정
+async function editStock(id){
+ const s=stocks.find(x=>x.id===id);
+ if(!s)return;
+
+ const name=prompt("종목명",s.name);
+ if(name===null||!name.trim())return;
+
+ const sector=prompt("업종",s.sector||"");
+ if(sector===null)return;
+
+ const {error}=await db.from("stocks").update({
+  name:name.trim(),sector:sector.trim()
+ }).eq("id",id);
+
+ if(error){alert(error.message);return;}
+ await loadStocks();
+}
+
+// 관리자: 종목 삭제
+async function deleteStock(id){
+ if(!confirm("정말 이 종목을 삭제할까요?"))return;
+
+ const {error}=await db.from("stocks").delete().eq("id",id);
+ if(error){alert(error.message);return;}
+ await refresh();
+}
+
+// 관리자: 사용자 계좌 및 잔액 관리
+async function loadAdmin(){
+ const {data,error}=await db.from("profiles")
+  .select("id,username,name,role,cash")
+  .order("username");
+
+ if(error){alert(error.message);return;}
+
+ document.getElementById("users").innerHTML=(data||[]).map(u=>`
+  <div class="stock">
+   <div>
+    <b>${safe(u.name)}</b>
+    <div class="muted">${safe(u.username)} · ${safe(u.role)}</div>
+    <div>${money(u.cash)}</div>
+   </div>
+   <button class="primary" onclick="changeCash('${u.id}','${safe(u.name)}',${Number(u.cash)})">
+    잔액 변경
+   </button>
+  </div>
+ `).join("");
+}
+
+async function changeCash(id,name,current){
+ const amount=prompt(name+"님의 새 보유 현금 (원)",current);
+ if(amount===null)return;
+
+ const cash=Number(amount);
+ if(!Number.isSafeInteger(cash)||cash<0){
+  alert("0 이상의 정수 금액을 입력하세요.");
+  return;
+ }
+
+ const {error}=await db.from("profiles")
+  .update({cash}).eq("id",id);
+
+ if(error){alert(error.message);return;}
+
+ alert("잔액이 변경되었습니다.");
+ await refresh();
+}
+
+async function logout(){
+ await db.auth.signOut();
+ location.reload();
+}
+
+async function start(){
+ const {data:{session}}=await db.auth.getSession();
+ if(session)await loadApp();
+ else document.getElementById("login").style.display="block";
+}
+
+start();
+</script>
+</body>
+</html>
